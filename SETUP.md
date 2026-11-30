@@ -15,7 +15,7 @@ and costs nothing (free tiers of GitHub and Supabase).
 | Step | Where | What |
 |---|---|---|
 | 1 | Supabase | Create the project and run `schema.sql` |
-| 2 | Supabase | Configure sign-in (email code) and lock it to your 3 emails |
+| 2 | Supabase | Create the 3 accounts and lock the app to them |
 | 3 | GitHub | Add two secrets, turn on Pages, deploy |
 | 4 | Supabase | Point the Site URL at your new app |
 | 5 | iPhones | Install from Safari and sign in |
@@ -37,35 +37,31 @@ and costs nothing (free tiers of GitHub and Supabase).
 5. Check it worked: left sidebar → **Table Editor**. You should see `groups`, `group_members`, `expenses`,
    `expense_payers`, `expense_splits`, `expense_items`, `settlements` and `app_allowlist`.
 
-## 2. Configure sign-in
+## 2. Set up sign-in
 
-### 2a. Email sign-in
+> **Why passwords:** Supabase’s free built-in email only delivers to people on your Supabase team, and only
+> about 2 emails an hour, so sign-in emails won’t reach your friends. The simplest setup for three people is to
+> create the three accounts yourself and sign in with a password. Nobody needs to receive an email.
 
-1. Left sidebar → **Authentication** → **Sign In / Providers** (called *Providers* in some versions).
-2. Make sure **Email** is enabled and **Confirm email** is **on**.
+### 2a. Create the three accounts
 
-### 2b. Put the one-time code in the sign-in email (important for iPhone)
+1. Left sidebar → **Authentication** → **Users** → **Add user** → **Create new user**.
+2. **Email:** the person’s email address (lowercase). **Password:** a strong password for them.
+3. Keep **Auto Confirm User** ticked → **Create user**.
+4. Repeat for all three people (including yourself).
+5. Send each person their password privately (a text message, not a group chat).
+6. **Authentication** → **Sign In / Providers** → switch **off** **Allow new users to sign up**, so nobody else
+   can create an account.
 
-The app signs people in with a code typed into the app, not a link. On iPhone, a link in an email opens in
-Safari, which doesn’t share storage with the Home Screen app, so a link would sign in Safari instead of the app.
+> Forgot a password? In **SQL Editor**, set a new one (replace the password and email):
+>
+> ```sql
+> update auth.users
+>    set encrypted_password = extensions.crypt('new-password-here', extensions.gen_salt('bf'))
+>  where email = 'friend1@example.com';
+> ```
 
-1. **Authentication** → **Emails** (or **Email Templates**) → **Magic Link**.
-2. Replace the **Subject** with `Your Evenly sign-in code`.
-3. Replace the **Body** with:
-
-   ```html
-   <h2>Your Evenly sign-in code</h2>
-   <p>Enter this code in the app:</p>
-   <p style="font-size:28px;font-weight:bold;letter-spacing:4px">{{ .Token }}</p>
-   <p>If you didn’t ask for this, you can ignore this email.</p>
-   ```
-
-4. Click **Save**.
-5. Optional: do the same for the **Confirm signup** template, so first-time users also get a code.
-
-> People can also choose **Password** on the sign-in screen instead of codes.
-
-### 2c. Lock the app to your three people (recommended)
+### 2b. Lock the app to your three people (recommended)
 
 Back in **SQL Editor** → **New query**, run this with your real addresses (lowercase):
 
@@ -77,11 +73,28 @@ insert into public.app_allowlist (email) values
 on conflict do nothing;
 ```
 
-Now nobody else can create groups or join yours with an invite code, even if they sign up.
-After all three of you have signed in once, you can also switch off
-**Authentication → Sign In / Providers → Allow new users to sign up**.
+Now no other account can create groups or join yours with an invite code.
 
-### 2d. Copy your API details
+### Optional: sign-in codes by email instead of passwords
+
+Only worth it if you set up your own email sender, because of the limits above.
+
+1. Create a free account with an email provider (e.g. Resend or Brevo) and get its SMTP details.
+2. Supabase → **Authentication** → **Emails** → **SMTP Settings** → enable custom SMTP and paste them in.
+3. **Authentication** → **Emails** → **Templates** → **Magic Link**: set the subject to `Your Evenly sign-in code`
+   and the body to:
+
+   ```html
+   <h2>Your Evenly sign-in code</h2>
+   <p>Enter this code in the app:</p>
+   <p style="font-size:28px;font-weight:bold;letter-spacing:4px">{{ .Token }}</p>
+   ```
+
+   The code matters on iPhone: a *link* in an email opens Safari, which doesn’t share sign-ins with the
+   Home Screen app. Typing the code into the app avoids that.
+4. In the app, people then choose **Email code** on the sign-in screen.
+
+### 2c. Copy your API details
 
 **Project Settings** (gear icon) → **API** / **API Keys**. Copy two values into a note for step 3:
 
@@ -126,7 +139,7 @@ Each of the three people does this:
 1. Open the app URL in **Safari** (it must be Safari for Add to Home Screen to give the full-screen app).
 2. Tap the **Share** button → **Add to Home Screen** → **Add**.
 3. Open **Evenly** from the Home Screen (not from Safari).
-4. Enter your email → **Send me a code** → type the code from the email → **Verify & sign in**.
+4. Tap **Password**, enter your email and the password from step 2a → **Sign in**.
 5. Optional: **Account** tab → set your name as others should see it.
 
 ## 6. Create your group and bring everyone in
@@ -180,14 +193,14 @@ To try a phone on the same Wi-Fi: `npm run dev -- --host`, then open the printed
 
 | Problem | Fix |
 |---|---|
-| The sign-in email doesn’t arrive | Check spam. Supabase’s built-in mailer allows only a few emails per hour; wait, or use **Password** sign-in, or add your own SMTP in **Authentication → Emails → SMTP Settings**. |
-| The email has a link but no code | Step 2b: the template must contain `{{ .Token }}`. |
-| “Token has expired or is invalid” | Codes expire after about an hour and work once. Tap **Use a different email**, then send a new code. |
+| No sign-in email / “Email address not authorized” | Supabase’s built-in mailer only sends to your Supabase team, about 2 emails an hour. Use passwords instead (step 2a), or set up your own email sender (optional section in step 2). |
+| “Invalid login credentials” | Check the email and password from step 2a. To set a new password, use the SQL in the note under step 2a. |
+| The email has a link but no code | Only applies to the optional email-code setup: the Magic Link template must contain `{{ .Token }}`. |
 | App shows “This device only” in **Account → Sync** | The build had no Supabase secrets. Check the two secret names in step 3.2 exactly, then re-run the workflow. |
 | GitHub Pages shows 404 | **Settings → Pages → Source** must be **GitHub Actions**, and the workflow must have succeeded. Wait a minute after the first deploy. |
 | Workflow fails at “Deploy” | Pages isn’t enabled, or the repo is private on a free plan (see the note in step 3). |
 | Friend signed in but doesn’t see the group | The email A entered differs from the one they used. Use the invite code instead, or fix the email under group **Settings → People**. |
-| “You don’t have access …” / “not allowed to join” | The email isn’t in `app_allowlist` (step 2c), or that person isn’t a member of the group. |
+| “You don’t have access …” / “not allowed to join” | The email isn’t in `app_allowlist` (step 2b), or that person isn’t a member of the group. |
 | Changes don’t appear on the other phone | Bring the app to the foreground (it re-syncs) or tap **Account → Sync**. If live updates never work, re-run `schema.sql` (it enables Realtime on the tables). |
 | A change shows “couldn’t sync” | **Account → Sync** lists it with **Retry** and **Discard (undo locally)**. |
 | Supabase says the project is **paused** | Free projects pause after about a week with no use. Dashboard → project → **Restore**. Data is kept. |

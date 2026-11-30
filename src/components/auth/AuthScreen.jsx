@@ -1,6 +1,9 @@
-// Sign-in for cloud mode. Email *codes* are the default because magic links
-// open in Safari, not in the installed Home Screen app (they have separate
-// storage on iOS), so the PWA would never see the session.
+// Sign-in for cloud mode.
+// Password is the default: Supabase's built-in mailer only delivers to the
+// project's own team (about 2 emails/hour), so for a small private group the
+// admin creates the accounts in the dashboard and nobody needs an email.
+// Email *codes* (not links) are the alternative once custom SMTP is set up:
+// a link would open Safari, which doesn't share storage with the installed app.
 import { useState } from 'react'
 import { FlaskConical, KeyRound, Mail } from 'lucide-react'
 import { useStore } from '../../store/StoreProvider.jsx'
@@ -8,7 +11,7 @@ import { Button, Field, Input, Segmented } from '../ui/primitives.jsx'
 
 export default function AuthScreen() {
   const { service, actions } = useStore()
-  const [tab, setTab] = useState('code')
+  const [tab, setTab] = useState('password')
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
@@ -52,8 +55,8 @@ export default function AuthScreen() {
             setInfo('')
           }}
           options={[
-            { value: 'code', label: 'Email code', icon: <Mail className="h-4 w-4" /> },
             { value: 'password', label: 'Password', icon: <KeyRound className="h-4 w-4" /> },
+            { value: 'code', label: 'Email code', icon: <Mail className="h-4 w-4" /> },
           ]}
         />
 
@@ -119,6 +122,9 @@ export default function AuthScreen() {
 
         <div className="mt-8 rounded-2xl bg-white p-4 text-sm text-zinc-600 ring-1 ring-black/5 dark:bg-zinc-900 dark:text-zinc-400 dark:ring-white/10">
           <p>
+            <b className="text-zinc-900 dark:text-zinc-100">No password yet?</b> Ask the person who set up the app. They create your account and send you the password.
+          </p>
+          <p className="mt-2">
             <b className="text-zinc-900 dark:text-zinc-100">Joining a friend’s group?</b> Sign in with the email they added for you and the group appears automatically,
             or use their invite code after signing in.
           </p>

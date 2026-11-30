@@ -33,13 +33,13 @@ default splits, recurring expenses, and CSV/JSON export.
 
 The short version:
 
-1. **Supabase:** create a free project, run [`schema.sql`](schema.sql) in the SQL Editor, add `{{ .Token }}` to the
-   *Magic Link* email template, and (recommended) put your three emails in `app_allowlist`.
+1. **Supabase:** create a free project, run [`schema.sql`](schema.sql) in the SQL Editor, create the three accounts under
+   **Authentication → Users → Add user** (no emails needed), and (recommended) put your three emails in `app_allowlist`.
 2. **GitHub:** add the repository secrets `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, set
    **Settings → Pages → Source** to **GitHub Actions**, and push to `main`. The included
    [workflow](.github/workflows/deploy.yml) tests, builds and publishes the app to `https://<you>.github.io/<repo>/`.
 3. **Supabase again:** set **Authentication → URL Configuration → Site URL** to that address.
-4. **iPhones:** open the address in Safari → **Share → Add to Home Screen**, then sign in with the emailed code.
+4. **iPhones:** open the address in Safari → **Share → Add to Home Screen**, then sign in with your email and password.
 5. **People:** one person creates a group and adds the others by email (they join automatically when they sign in),
    or shares the group’s invite code.
 
