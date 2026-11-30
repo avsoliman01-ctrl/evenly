@@ -6,7 +6,7 @@ import { allocate, parseAmount, toMinor } from '../src/lib/money.js'
 import { computeSplits, computePayers, computeItemized } from '../src/lib/splits.js'
 import { expenseNets, groupBalances, simplifyDebts } from '../src/lib/balances.js'
 import { dueOccurrences, buildOccurrence, occurrenceDate } from '../src/lib/recurring.js'
-import { parseReceiptText } from '../src/lib/receiptParser.js'
+import { parseReceiptText, receiptScore } from '../src/lib/receiptParser.js'
 import { applyOp, applyOps, emptyState, makeOp, opsFromBackup, buildBackup, parseBackup } from '../src/lib/state.js'
 import { deterministicUuid, isUuid, uuid } from '../src/lib/ids.js'
 import { csvEscape } from '../src/lib/exporters.js'
@@ -217,6 +217,44 @@ CHANGE DUE 0.00`
   assert.ok(Math.max(...totals) - Math.min(...totals) <= 2, `uneven split: ${totals}`)
 })
 
+test('receipt parser handles photographed supercenter receipts (barcodes, TAX1, a lost price)', () => {
+  // tesseract.js output from a phone photo of a supercenter receipt (store/transaction numbers replaced).
+  // Barcodes sit between name and price; the first line's price was lost to a shadow; TOTAL is garbled.
+  const text = `WM Supercenter
+ST# 01234 OP# 001234 TE# 01 TR# 01234
+# ITEMS SOLD 9
+TC# 1111 2222 3333 4444 5555 O
+FECT TER
+2PK WLN SHLF £93735330463 aa
+FLOOR LAMP 798919005530 13.97 X
+BHG CWL TWST 810212672310 19.88 X
+LIGHTBULB 046135415120 10.93 XK
+LIGHTBULB 046135415020 11.44 X
+LIGHTBULB 046135415000 8.72 X
+MS BLK GLB 069445960000 12.74 X
+MS 40 PALM 744162958410 34.47 X
+LAMSTA0TFIG 744162958430 34.47 KX
+SUBTOTAL 159.18
+TAX1 7.5000 % 11.94
+TOTAL ink 2
+} VISA TEND 171.12
+CHANGE DUE 0.00
+AID A0000000099999
+TERMINAL # 12345678`
+  const r = parseReceiptText(text)
+  assert.equal(r.items.length, 9)
+  assert.deepEqual(r.items[0], { name: '2PK WLN SHLF', price: 12.56, qty: 1, guessed: true })
+  assert.equal(r.items[1].name, 'FLOOR LAMP') // barcode stripped
+  assert.equal(sum(r.items.map((i) => Math.round(i.price * 100))), 15918)
+  assert.equal(r.tax, 11.94) // "TAX1" is tax, not an item
+  assert.equal(r.subtotal, 159.18)
+  assert.equal(r.warnings.length, 1)
+  assert.match(r.warnings[0], /2PK WLN SHLF/)
+  // Two candidate lines for one missing price: don't guess.
+  const ambiguous = parseReceiptText(text.replace('FLOOR LAMP 798919005530 13.97 X', 'FLOOR LAMP 798919005530 l3.9? X'))
+  assert.ok(!ambiguous.items.some((i) => i.guessed))
+})
+
 test('ops are idempotent and replayable', () => {
   const g = { id: uuid(), name: 'Home', base_currency: 'USD' }
   const m = { id: uuid(), group_id: g.id, name: 'Me', user_id: 'u1' }
@@ -257,4 +295,17 @@ test('csv escaping blocks formula injection', () => {
   assert.equal(csvEscape('-12.5'), '-12.5')
   assert.equal(csvEscape('a,b'), '"a,b"')
   assert.equal(csvEscape('say "hi"'), '"say ""hi"""')
+})
+
+test('receiptScore uses the subtotal as a checksum', () => {
+  const ok = parseReceiptText('A 1.00\nB 2.50\nSUBTOTAL 3.50\nTAX 0.30\nTOTAL 3.80')
+  const off = parseReceiptText('A 1.00\nB 2.90\nSUBTOTAL 3.50\nTOTAL 3.50')
+  const noTotals = parseReceiptText('A 1.00\nB 2.50')
+  const nothing = parseReceiptText('hello')
+  assert.equal(receiptScore(ok), 3)
+  assert.ok(receiptScore(off) > 1 && receiptScore(off) < 2)
+  assert.ok(receiptScore(noTotals) > 1 && receiptScore(noTotals) < 2)
+  assert.equal(receiptScore(nothing), 0)
+  // Falls back to total - tax when there is no subtotal line
+  assert.equal(receiptScore(parseReceiptText('A 1.00\nB 2.50\nTAX 0.30\nTOTAL 3.80')), 3)
 })

@@ -5,57 +5,16 @@ import { useRef, useState } from 'react'
 import { Camera, Check, FileText, ImageUp, RotateCcw } from 'lucide-react'
 import { Button, Sheet, cx, inputCls } from '../ui/primitives.jsx'
 import { MoneyInput } from './SplitEditor.jsx'
-import { parseReceiptText } from '../../lib/receiptParser.js'
+import { parseReceiptText, receiptScore } from '../../lib/receiptParser.js'
+import { adaptiveThreshold, loadImage, stretchContrast, toCanvas } from '../../lib/receiptImage.js'
 import { uuid } from '../../lib/ids.js'
 
-async function loadImage(file) {
-  if ('createImageBitmap' in window) {
-    try {
-      return await createImageBitmap(file)
-    } catch {
-      /* fall through (e.g. HEIC in some browsers) */
-    }
-  }
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('Could not read that image'))
-    img.src = URL.createObjectURL(file)
-  })
-}
-
-/** Scale to a sensible size and boost contrast; OCR gets faster and more accurate. */
-async function preprocess(file) {
-  const img = await loadImage(file)
-  const w0 = img.width
-  const h0 = img.height
-  const target = 1800
-  const scale = Math.min(2, target / Math.max(w0, h0))
-  const w = Math.round(w0 * scale)
-  const h = Math.round(h0 * scale)
-  const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  ctx.drawImage(img, 0, 0, w, h)
-  const data = ctx.getImageData(0, 0, w, h)
-  const px = data.data
-  let min = 255
-  let max = 0
-  for (let i = 0; i < px.length; i += 4) {
-    const g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]
-    px[i] = g
-    if (g < min) min = g
-    if (g > max) max = g
-  }
-  const range = Math.max(1, max - min)
-  for (let i = 0; i < px.length; i += 4) {
-    const v = ((px[i] - min) / range) * 255
-    px[i] = px[i + 1] = px[i + 2] = v
-  }
-  ctx.putImageData(data, 0, 0)
-  return canvas
-}
+// Read the photo with the first clean-up; if the items don't add up to the
+// receipt's subtotal, read it again with the second and keep the better result.
+const PASSES = [
+  { label: 'Reading receipt…', prepare: (img) => stretchContrast(toCanvas(img)) },
+  { label: 'Double-checking against the subtotal…', prepare: (img) => adaptiveThreshold(toCanvas(img)) },
+]
 
 export default function ReceiptScanner({ currency, onApply, onClose, hasItems }) {
   const [preview, setPreview] = useState(null)
@@ -81,24 +40,29 @@ export default function ReceiptScanner({ currency, onApply, onClose, hasItems })
     setProgress(0)
     let worker
     try {
-      const canvas = await preprocess(file)
+      const img = await loadImage(file)
       setStatus('Loading text recognition…')
       const { createWorker } = await import('tesseract.js')
       worker = await createWorker('eng', 1, {
         logger: (m) => {
-          if (m.status === 'recognizing text') {
-            setStatus('Reading receipt…')
-            setProgress(m.progress || 0)
-          } else if (m.status) {
-            setStatus(m.status.charAt(0).toUpperCase() + m.status.slice(1) + '…')
-          }
+          if (m.status === 'recognizing text') setProgress(m.progress || 0)
+          else if (m.status) setStatus(m.status.charAt(0).toUpperCase() + m.status.slice(1) + '…')
         },
       })
-      const { data } = await worker.recognize(canvas)
-      const result = parseReceiptText(data.text)
-      setRaw(data.text)
+      let best = null
+      for (const pass of PASSES) {
+        setStatus(pass.label)
+        setProgress(0)
+        const { data } = await worker.recognize(pass.prepare(img))
+        const candidate = parseReceiptText(data.text)
+        const score = receiptScore(candidate)
+        if (!best || score > best.score) best = { result: candidate, text: data.text, score }
+        if (score >= 3) break // adds up exactly; no need for a second read
+      }
+      const result = best.result
+      setRaw(best.text)
       setParsed(result)
-      setRows(result.items.map((it) => ({ id: uuid(), name: it.name, price: it.price.toFixed(2), keep: true })))
+      setRows(result.items.map((it) => ({ id: uuid(), name: it.name, price: it.price.toFixed(2), keep: true, guessed: !!it.guessed })))
       setTax(result.tax ? result.tax.toFixed(2) : '')
       setTip(result.tip ? result.tip.toFixed(2) : '')
       setPhase('review')
@@ -168,7 +132,7 @@ export default function ReceiptScanner({ currency, onApply, onClose, hasItems })
             <div key={r.id} className="flex items-center gap-2">
               <input type="checkbox" className="h-5 w-5 accent-emerald-600" checked={r.keep} onChange={() => setRows(rows.map((x, k) => (k === i ? { ...x, keep: !x.keep } : x)))} aria-label={`Keep ${r.name}`} />
               <input className={cx(inputCls, 'min-w-0 flex-1 py-2', !r.keep && 'opacity-50')} value={r.name} onChange={(e) => setRows(rows.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)))} />
-              <MoneyInput currency={currency} className={cx('w-28', !r.keep && 'opacity-50')} value={r.price} onChange={(v) => setRows(rows.map((x, k) => (k === i ? { ...x, price: v } : x)))} />
+              <MoneyInput currency={currency} className={cx('w-28 rounded-xl', !r.keep && 'opacity-50', r.guessed && 'ring-2 ring-amber-400')} value={r.price} onChange={(v) => setRows(rows.map((x, k) => (k === i ? { ...x, price: v, guessed: false } : x)))} />
             </div>
           ))}
           <div className="grid grid-cols-2 gap-3 pt-2">
