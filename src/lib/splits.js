@@ -30,11 +30,15 @@ export function computeItemized({ items = [], tax = 0, tip = 0, memberOrder = []
     const price = toMinor(num(item.price), currency)
     if (!price) return
     itemsMinor += price
-    const ids = order(item.member_ids || [])
-    if (ids.length === 0) {
+    const sorted = order(item.member_ids || [])
+    if (sorted.length === 0) {
       problems.push(`“${item.name || `Item ${i + 1}`}” isn’t assigned to anyone`)
       return
     }
+    // Rotate who absorbs the leftover cent from item to item, so on a long receipt
+    // it evens out instead of always landing on the first person.
+    const r = i % sorted.length
+    const ids = [...sorted.slice(r), ...sorted.slice(0, r)]
     allocate(price, ids.map(() => 1)).forEach((part, k) => {
       subtotal[ids[k]] = (subtotal[ids[k]] || 0) + part
     })

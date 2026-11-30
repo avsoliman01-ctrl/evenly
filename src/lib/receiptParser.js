@@ -3,9 +3,13 @@
 // wrong can be fixed in the itemized editor before saving.
 import { parseAmount } from './money.js'
 
-// A price at the end of the line: "12.99", "$12.99", "12,99", "12.99 A" (tax flag), "-3.00"
+// A price at the end of the line: "12.99", "$12.99", "12,99", "-3.00", "3.00-" (discount).
 // (OCR often reads "$" as "S", so "S12.99" counts too.)
-const PRICE_AT_END = /(-?\s?(?:[$€£¥]|S(?=\d))?\s?\d{1,5}(?:[.,]\d{3})*[.,]\s?\d{2})\s*-?\s*(?:[A-Z]{1,2}|\*)?\s*$/
+// Stores print a tax flag after the price ("12.99 O", "4.97 N", "8.00 T"), which OCR
+// often garbles into "0", "o", "©" or "©O", so one short trailing token is ignored.
+const PRICE_AT_END = /(-?\s?(?:[$€£¥]|S(?=\d))?\s?\d{1,5}(?:[.,]\d{3})*[.,]\s?\d{2})(\s*-)?(?:\s*[^\s\d.,-]{1,2}|\s+\d)?\s*$/
+// "2 AT 1 FOR 4.87", "2 @ 4.87", "3 X 1.99": a quantity line whose item name is on the line above.
+const MULTI_BUY = /^(\d{1,3})\s*(?:AT|@|X|FOR)\b/i
 const SUBTOTAL = /sub\s*-?\s*tot/i
 const TAX = /\b(tax|vat|gst|hst|pst|iva|mwst)\b/i
 const TIP = /\b(tip|gratuity|service\s*(charge|fee))\b/i
@@ -45,11 +49,21 @@ export function parseReceiptText(text) {
   let tax = 0
   let tip = 0
 
+  // A line with a name but no price, e.g. "0980202624 MMPLAINYOGR" before "2 AT 1 FOR 4.87  9.74".
+  let pendingName = null
+
   for (const line of lines) {
     const m = line.match(PRICE_AT_END)
-    if (!m) continue
-    const price = toNumber(m[1])
+    if (!m) {
+      const name = cleanName(line)
+      pendingName = /[A-Za-z]{2}/.test(name) && name.length <= 40 && !NOT_AN_ITEM.test(name) && !TOTAL.test(name) ? name : null
+      continue
+    }
+    const before = pendingName
+    pendingName = null
+    let price = toNumber(m[1])
     if (!Number.isFinite(price)) continue
+    if (m[2]) price = -Math.abs(price) // trailing minus = discount
     const label = line.slice(0, m.index)
 
     if (SUBTOTAL.test(label)) {
@@ -65,8 +79,14 @@ export function parseReceiptText(text) {
     } else {
       let name = cleanName(label)
       let qty = 1
+      // Only a pure quantity line ("2 AT 1 FOR 4.87") borrows the name above; "2 x Pizza" keeps its own.
+      const multi = name.match(MULTI_BUY)
+      const qtyOnly = multi && !name.replace(/\b(AT|FOR|EA|EACH|X)\b|[@$\d.,/\s]/gi, '')
       const q = name.match(/^(\d{1,2})\s*[xX@]?\s+(.+)$/)
-      if (q) {
+      if (qtyOnly) {
+        qty = Number(multi[1])
+        name = before || 'Item'
+      } else if (q) {
         qty = Number(q[1])
         name = q[2]
       }

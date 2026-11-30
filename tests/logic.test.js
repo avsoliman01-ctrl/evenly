@@ -171,6 +171,52 @@ CHANGE 0.00`
   assert.deepEqual(r.warnings, [])
 })
 
+test('receipt parser handles warehouse-club receipts (multi-buy lines, garbled tax flags)', () => {
+  // Real tesseract.js output from a warehouse-club receipt (personal details removed).
+  // Note the tax flags read as "0", "o", "©" and "©O", and the "2 AT 1 FOR" price lines.
+  const text = `0980202624 MMPLAINYOGR
+2 AT 1 FOR 4.87 9.74 0
+0000436344 CTC CEREAL 7.98 0
+0000987644 MM PESTO 8.64 O
+0990293165 MM MIXDFRUI 12.92 o
+0980203975 COOK SHRIMP 16.47 ©O
+0000504331 BROCCOLI 4.97 N
+0980417102 GROUND BEEF 19.74 ©
+0980417102 GROUND BEEF 19.74 ©
+0980122937 MMGRANOLA 6.56 O
+0990450382 MM JAL BEEF
+2 AT 1 FOR 11.98 23.96 O
+0990098814 MM HONEY 8.78 O
+0990467597 TUNA_POKEKI 19.96 O
+0990416887 NURRI VANIL
+2 AT 1 FOR 21.98 43.96 0
+0000561914 MM WATER 4.28 0
+SUBTOTAL 207.70
+TAX 12 0 % 0.00
+TOTAL 207.70
+VISA CREDIT TEND 207.70
+CHANGE DUE 0.00`
+  const r = parseReceiptText(text)
+  assert.equal(r.items.length, 14)
+  assert.equal(sum(r.items.map((i) => Math.round(i.price * 100))), 20770)
+  assert.deepEqual(r.items[0], { name: 'MMPLAINYOGR', price: 9.74, qty: 2 })
+  assert.deepEqual(r.items[9], { name: 'MM JAL BEEF', price: 23.96, qty: 2 })
+  assert.deepEqual(r.items[12], { name: 'NURRI VANIL', price: 43.96, qty: 2 })
+  assert.equal(r.items[11].name, 'TUNA POKEKI')
+  assert.equal(r.subtotal, 207.7)
+  assert.equal(r.total, 207.7)
+  assert.equal(r.tax, 0)
+  assert.deepEqual(r.warnings, [])
+  // Trailing-minus discounts
+  assert.deepEqual(parseReceiptText('INSTANT COUPON 3.00-\nAPPLES 5.00').items.map((i) => i.price), [-3, 5])
+
+  // Splitting every item three ways: leftover cents rotate, so nobody pays more than a cent or two extra
+  const split = computeItemized({ items: r.items.map((it) => ({ ...it, member_ids: ids })), memberOrder: ids })
+  const totals = ids.map((id) => split.perMember[id].total)
+  assert.equal(sum(totals), 20770)
+  assert.ok(Math.max(...totals) - Math.min(...totals) <= 2, `uneven split: ${totals}`)
+})
+
 test('ops are idempotent and replayable', () => {
   const g = { id: uuid(), name: 'Home', base_currency: 'USD' }
   const m = { id: uuid(), group_id: g.id, name: 'Me', user_id: 'u1' }
