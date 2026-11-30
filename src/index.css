@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+/* Dark mode is toggled with a `dark` class on <html> (system / light / dark setting). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
+}
+
+/* ---- iOS app shell ------------------------------------------------------ */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  /* No double-tap-to-zoom delay; pinch zoom still works for accessibility. */
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+
+body {
+  margin: 0;
+  /* The shell is fixed; only inner .scroll-area elements scroll, so the whole
+     app never rubber-bands away from the status bar or tab bar. */
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+  @apply bg-zinc-50 font-sans text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100;
+}
+
+/* iOS zooms into inputs with a font size under 16px; keep them at 16px. */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+button {
+  cursor: pointer;
+}
+
+.scroll-area {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.sheet-full {
+  height: calc(100% - env(safe-area-inset-top, 0px) - 10px);
+}
+.sheet-auto {
+  max-height: calc(100% - env(safe-area-inset-top, 0px) - 10px);
+}
+@media (min-width: 640px) {
+  .sheet-full {
+    height: 90vh;
+  }
+  .sheet-auto {
+    max-height: 90vh;
+  }
+}
+
+/* Toasts float above the tab bar. */
+.toaster {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
+}
+.fab {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
+}
+
+/* Hide number spinners. */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.96) translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-sheet { animation: sheet-up 0.28s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.animate-fade { animation: fade-in 0.2s ease-out; }
+.animate-pop { animation: pop-in 0.18s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet, .animate-fade, .animate-pop { animation: none; }
+}
