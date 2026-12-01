@@ -540,13 +540,108 @@ grant execute on function public.save_expense(jsonb), public.claim_memberships()
   public.members_in_group(uuid, uuid[])
   to authenticated;
 
+-- ------------------------------------------------------- payment alerts ----
+-- Bank text alerts ("SAM sent you $25 with Zelle") forwarded by an iPhone
+-- Shortcut. The Shortcut has no login, so each user gets a long random key;
+-- only its SHA-256 hash is stored. The app reads the raw text, matches the
+-- sender to a group member and asks before recording anything.
+create table if not exists public.alert_keys (
+  user_id     uuid primary key references auth.users (id) on delete cascade,
+  key_hash    text not null unique,
+  created_at  timestamptz not null default now()
+);
+alter table public.alert_keys enable row level security;
+-- No policies: only the security-definer functions below touch this table.
+
+create table if not exists public.payment_alerts (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null references auth.users (id) on delete cascade,
+  text          text not null check (char_length(text) between 1 and 1000),
+  status        text not null default 'pending' check (status in ('pending', 'recorded', 'dismissed')),
+  settlement_id uuid,
+  received_at   timestamptz not null default now()
+);
+create index if not exists payment_alerts_user_idx on public.payment_alerts (user_id, status, received_at desc);
+alter table public.payment_alerts enable row level security;
+
+drop policy if exists payment_alerts_select on public.payment_alerts;
+create policy payment_alerts_select on public.payment_alerts
+  for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists payment_alerts_update on public.payment_alerts;
+create policy payment_alerts_update on public.payment_alerts
+  for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists payment_alerts_delete on public.payment_alerts;
+create policy payment_alerts_delete on public.payment_alerts
+  for delete to authenticated using (user_id = (select auth.uid()));
+grant select, update (status, settlement_id), delete on public.payment_alerts to authenticated;
+
+-- Make (or replace) my Shortcut key. Returned once; only the hash is kept.
+create or replace function public.create_alert_key()
+returns text
+language plpgsql volatile security definer set search_path = ''
+as $$
+declare k text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+begin
+  if auth.uid() is null then
+    raise exception 'Sign in first' using errcode = '42501';
+  end if;
+  insert into public.alert_keys (user_id, key_hash)
+  values (auth.uid(), encode(sha256(convert_to(k, 'UTF8')), 'hex'))
+  on conflict (user_id) do update set key_hash = excluded.key_hash, created_at = now();
+  return k;
+end;
+$$;
+
+-- Turn Shortcut forwarding off for me.
+create or replace function public.delete_alert_key()
+returns void
+language sql volatile security definer set search_path = ''
+as $$ delete from public.alert_keys where user_id = auth.uid(); $$;
+
+-- Does a key exist for me? (the key itself is never readable)
+create or replace function public.has_alert_key()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$ select exists (select 1 from public.alert_keys where user_id = auth.uid()); $$;
+
+-- Called by the Shortcut with the anon key: POST /rest/v1/rpc/forward_payment_alert
+-- {"key": "...", "text": "..."}. Unknown keys get the same error as bad input.
+create or replace function public.forward_payment_alert(key text, text text)
+returns void
+language plpgsql volatile security definer set search_path = ''
+as $$
+declare uid uuid;
+begin
+  select a.user_id into uid from public.alert_keys a
+  where a.key_hash = encode(sha256(convert_to(coalesce(key, ''), 'UTF8')), 'hex');
+  if uid is null or coalesce(char_length(btrim(text)), 0) = 0 then
+    raise exception 'Not accepted' using errcode = '42501';
+  end if;
+  -- Keep a runaway automation from filling the table.
+  if (select count(*) from public.payment_alerts p
+      where p.user_id = uid and p.received_at > now() - interval '1 hour') >= 30 then
+    raise exception 'Too many alerts, try later' using errcode = '54000';
+  end if;
+  insert into public.payment_alerts (user_id, text) values (uid, left(btrim(text), 1000));
+  -- Tidy up: forget handled alerts after 90 days.
+  delete from public.payment_alerts p
+  where p.user_id = uid and p.status <> 'pending' and p.received_at < now() - interval '90 days';
+end;
+$$;
+
+revoke execute on function public.create_alert_key(), public.delete_alert_key(), public.has_alert_key(),
+  public.forward_payment_alert(text, text) from public, anon;
+grant execute on function public.create_alert_key(), public.delete_alert_key(), public.has_alert_key()
+  to authenticated;
+grant execute on function public.forward_payment_alert(text, text) to anon, authenticated;
+
 -- ---------------------------------------------------------------- realtime ---
 -- Stream row changes to the app so edits on one phone appear on the others.
 do $$
 declare t text;
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    foreach t in array array['groups', 'group_members', 'expenses', 'settlements'] loop
+    foreach t in array array['groups', 'group_members', 'expenses', 'settlements', 'payment_alerts'] loop
       begin
         execute format('alter publication supabase_realtime add table public.%I', t);
       exception when duplicate_object then null;

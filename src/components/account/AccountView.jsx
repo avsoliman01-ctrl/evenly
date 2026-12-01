@@ -15,6 +15,7 @@ import { timeAgo, todayISO } from '../../lib/dates.js'
 import { toast } from '../../lib/toast.js'
 import { cloudConfigured } from '../../services/db/index.js'
 import { useRoute } from '../../lib/router.js'
+import ZelleAlertsSetup from './ZelleAlertsSetup.jsx'
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone
@@ -206,6 +207,8 @@ export default function AccountView() {
           </div>
         )}
       </Card>
+
+      {service.capabilities.alerts && <ZelleAlertsSetup />}
 
       <SectionTitle>Backup & export</SectionTitle>
       <Card className="divide-y divide-black/5 dark:divide-white/10">

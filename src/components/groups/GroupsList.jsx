@@ -8,6 +8,7 @@ import { useUI } from '../../store/UIProvider.jsx'
 import { navigate, useRoute } from '../../lib/router.js'
 import { groupMembers, totalsByCurrency, userGroupSummaries } from '../../lib/selectors.js'
 import { formatMinor } from '../../lib/money.js'
+import PaymentAlerts from '../settle/PaymentAlerts.jsx'
 
 export default function GroupsList() {
   const { state, uid, service, isDemo, actions } = useStore()
@@ -70,6 +71,7 @@ export default function GroupsList() {
         </EmptyState>
       ) : (
         <>
+          <PaymentAlerts />
           <OverallCard totals={totals} />
           <div className="mt-4 space-y-3">
             {active.map((s) => (

@@ -161,6 +161,39 @@ Each of the three people does this:
 
 ---
 
+## 7. Zelle text alerts (optional, iPhone)
+
+If your bank texts you when you get paid ("SAM SMITH sent you $25.00 with Zelle"), an iPhone Shortcut can forward
+those texts to Evenly. They show up at the top of the **Groups** tab as **Payments to review**. Evenly reads the amount
+and sender, matches the sender to a group member (preferring the group where they owe you exactly that amount), and
+opens **Settle up** pre-filled. Nothing is recorded until you tap **Record payment**; the ✕ dismisses an alert.
+
+Each person who wants this does it on their own phone:
+
+1. In Evenly: **Account → Zelle text alerts → Set up**. It shows three values with copy buttons: the **URL**, the
+   **apikey** header and your personal **key**. The key is shown once; **New key** replaces it, **Turn off** deletes it.
+2. In the **Shortcuts** app: **Automation → + → Message**. Set **Message Contains** to `Zelle`, choose
+   **Run Immediately**, then **Next → New Blank Automation**.
+3. Add the action **Get Contents of URL** and paste the URL. Tap **Show More**:
+   - **Method:** POST
+   - **Headers:** add `apikey` = the apikey value
+   - **Request Body:** JSON, with two Text fields: `key` = your key, and `text` = **Shortcut Input**
+     (tap the variable and choose **Content** if it asks).
+4. Test it: text yourself `Zelle: Test sent you $1`. Within a few seconds it should appear on the Groups tab
+   (pull down or reopen the app if it was in the background). Dismiss it.
+5. Back in the automation, set **Sender** to your bank's alert number so other texts mentioning Zelle aren't forwarded.
+
+Notes:
+
+- If your bank only sends app notifications, switch it to text alerts in the bank's alert settings; Shortcuts can't
+  read other apps' notifications.
+- The key only lets someone **add** alerts to your review list (30 per hour at most); it can't read or change
+  anything. If it leaks, tap **New key** and paste it into the Shortcut.
+- Forwarded texts are kept for 90 days after you record or dismiss them, then deleted.
+- Already set up the database before this feature? Run `schema.sql` again (it's re-runnable).
+
+---
+
 ## Run it on your computer (optional)
 
 ```bash
@@ -213,3 +246,4 @@ To try a phone on the same Wi-Fi: `npm run dev -- --host`, then open the printed
 - Members can only link **their own** account to a group; account links can’t be removed by others.
 - Only the group’s creator can permanently delete it; expenses and payments are soft-deleted and restorable.
 - Receipt photos are read on the phone and never uploaded.
+- Zelle alert keys are stored only as a hash, can only add alerts to their owner's review list, and are rate limited.

@@ -11,7 +11,8 @@ import { applyOp, applyOps, emptyState, makeOp, opsFromBackup, buildBackup, pars
 import { deterministicUuid, isUuid, uuid } from '../src/lib/ids.js'
 import { csvEscape } from '../src/lib/exporters.js'
 import { buildSampleData } from '../src/lib/sampleData.js'
-import { friendsSummary, userGroupSummaries } from '../src/lib/selectors.js'
+import { balancesFor, friendsSummary, userGroupSummaries } from '../src/lib/selectors.js'
+import { bestCandidate, matchSender, nameScore, parseZelleAlert } from '../src/lib/zelleAlert.js'
 
 const sum = (a) => a.reduce((x, y) => x + y, 0)
 
@@ -308,4 +309,39 @@ test('receiptScore uses the subtotal as a checksum', () => {
   assert.equal(receiptScore(nothing), 0)
   // Falls back to total - tax when there is no subtotal line
   assert.equal(receiptScore(parseReceiptText('A 1.00\nB 2.50\nTAX 0.30\nTOTAL 3.80')), 3)
+})
+
+test('Zelle alerts: amount, sender and direction across bank wordings', () => {
+  const cases = [
+    ['Chase: SAM SMITH sent you $25.00 with Zelle®. Reply STOP to end.', 25, 'Sam Smith', true],
+    ['You received $1,230.50 from Jordan Lee via Zelle.', 1230.5, 'Jordan Lee', true],
+    ['BofA: Zelle payment from TAYLOR R KIM for $40.00 has been deposited into your account', 40, 'Taylor R Kim', true],
+    ['Wells Fargo: ZELLE FROM ALEX P ON 11/30 REF # ABC123 $12.34', 12.34, 'Alex P', true],
+    ['Zelle: Casey O’Neil sent you $8', 8, 'Casey O’Neil', true],
+    ['You sent $30.00 to Sam Smith with Zelle', 30, null, false],
+    ['Sam Smith is requesting $15.00 from you with Zelle', 15, null, false],
+  ]
+  for (const [text, amount, sender, incoming] of cases) {
+    const r = parseZelleAlert(text)
+    assert.equal(r.amount, amount, text)
+    assert.equal(r.incoming, incoming, text)
+    if (incoming) assert.equal(r.sender, sender, text)
+    assert.equal(r.zelle, true, text)
+  }
+  assert.equal(parseZelleAlert('Your code is 123456').amount, null)
+})
+
+test('Zelle alerts: sender matches group members, preferring the exact debt', () => {
+  assert.equal(nameScore('Sam', 'Sam Smith'), 3)
+  assert.equal(nameScore('Sam Jones', 'Sam Smith'), 2)
+  assert.equal(nameScore('Alex', 'Sam Smith'), 0)
+  const state = buildSampleData('me-uid')
+  const someone = Object.values(state.members).find((m) => m.user_id !== 'me-uid' && !m.removed)
+  const cands = matchSender(state, 'me-uid', someone.name.toUpperCase() + ' X', { balancesFor })
+  assert.ok(cands.length >= 1)
+  assert.ok(cands.every((c) => c.member.name.split(' ')[0] === someone.name.split(' ')[0]))
+  assert.ok(cands.every((c) => c.me.user_id === 'me-uid'))
+  assert.equal(matchSender(state, 'me-uid', 'Nobody Here', { balancesFor }).length, 0)
+  const owed = cands.find((c) => c.owedMinor > 0)
+  if (owed) assert.equal(bestCandidate(cands, owed.owedMinor / 100), owed)
 })

@@ -20,6 +20,7 @@ default splits, recurring expenses, and CSV/JSON export.
 | Currencies | 25 currencies; live rates cached for 12 h; manual rate override; the rate is stored with each expense |
 | Recurring | Weekly, every 2 weeks, monthly, yearly; copies are created automatically on the due date (no duplicates across devices) |
 | Settling up | Min-cash-flow **debt simplification** toggle per group; full or partial payments in one tap |
+| Zelle alerts | An iPhone Shortcut forwards bank texts ("Sam sent you $25 with Zelle"); Evenly matches the sender and suggests the payment for you to confirm ([setup](SETUP.md#7-zelle-text-alerts-optional-iphone)) |
 | Insights | Category breakdown, your share vs group total per month, who paid vs who spent; search & filters by text, group, category, payer, dates, amount |
 | Data | CSV per group or for everything, full JSON backup/restore |
 | Sync | Optimistic UI, offline queue with retry/rollback, realtime updates, refresh on app foreground, local cache |

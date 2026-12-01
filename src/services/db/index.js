@@ -12,6 +12,8 @@
 //   subscribe(onChange, onStatus) -> unsubscribe          realtime notifications
 //   claimMemberships()          -> link placeholder members to the signed-in email
 //   (cloud only) sendCode, verifyCode, signInWithPassword, signUp, signOut,
+//                listAlerts, resolveAlert, onAlerts, hasAlertKey, createAlertKey,
+//                deleteAlertKey, alertEndpoint   (capabilities.alerts)
 //                updateProfile, previewInvite, joinWithInvite, regenerateInvite
 //
 // To use a different backend (Firebase, PocketBase, your own API...), write a

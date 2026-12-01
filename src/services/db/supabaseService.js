@@ -113,7 +113,7 @@ export function createSupabaseService({ url, key }) {
     kind: 'supabase',
     label: 'Cloud sync (Supabase)',
     isCloud: true,
-    capabilities: { auth: true, invites: true, realtime: true },
+    capabilities: { auth: true, invites: true, realtime: true, alerts: true },
     client: sb,
 
     async init() {
@@ -220,6 +220,32 @@ export function createSupabaseService({ url, key }) {
       }
     },
 
+
+    // ---- payment alerts (bank texts forwarded by an iPhone Shortcut)
+    async listAlerts() {
+      return call(sb.from('payment_alerts').select('id, text, received_at').eq('status', 'pending').order('received_at', { ascending: false }).limit(50))
+    },
+    async resolveAlert(id, status, settlementId = null) {
+      await call(sb.from('payment_alerts').update({ status, settlement_id: settlementId }).eq('id', id))
+    },
+    onAlerts(cb) {
+      const ch = sb.channel(`evenly-alerts-${Math.random().toString(36).slice(2)}`)
+      ch.on('postgres_changes', { event: '*', schema: 'public', table: 'payment_alerts' }, () => cb())
+      ch.subscribe()
+      return () => {
+        sb.removeChannel(ch)
+      }
+    },
+    async hasAlertKey() {
+      return call(sb.rpc('has_alert_key'))
+    },
+    async createAlertKey() {
+      return call(sb.rpc('create_alert_key'))
+    },
+    async deleteAlertKey() {
+      await call(sb.rpc('delete_alert_key'))
+    },
+    alertEndpoint: { url: `${url.replace(/\/+$/, '')}/rest/v1/rpc/forward_payment_alert`, apikey: key },
     // ---- membership
     async claimMemberships() {
       return call(sb.rpc('claim_memberships'))

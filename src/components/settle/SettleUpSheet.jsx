@@ -10,7 +10,7 @@ import { formatMinor, minorToInput, parseAmount, roundMoney, toMinor } from '../
 import { todayISO } from '../../lib/dates.js'
 import { toast } from '../../lib/toast.js'
 
-export default function SettleUpSheet({ groupId, from: initFrom, to: initTo, amount: initAmountMinor, settlementId, onClose }) {
+export default function SettleUpSheet({ groupId, from: initFrom, to: initTo, amount: initAmountMinor, note: initNote, settlementId, onSaved, onClose }) {
   const { state, uid, actions } = useStore()
   const { confirm } = useUI()
   const group = state.groups[groupId]
@@ -27,7 +27,7 @@ export default function SettleUpSheet({ groupId, from: initFrom, to: initTo, amo
   }, [bal, me])
 
   const first = suggestions[0]
-  const [from, setFrom] = useState(existing?.from_member || initFrom || first?.from || me?.id || '')
+  const [from, setFrom] = useState(existing?.from_member || initFrom || (initTo ? members.find((m) => m.id !== initTo)?.id : first?.from || me?.id) || '')
   const [to, setTo] = useState(existing?.to_member || initTo || first?.to || members.find((m) => m.id !== (initFrom || me?.id))?.id || '')
   const [amount, setAmount] = useState(() => {
     if (existing) return String(existing.amount)
@@ -35,8 +35,8 @@ export default function SettleUpSheet({ groupId, from: initFrom, to: initTo, amo
     return minor ? minorToInput(minor, base) : ''
   })
   const [date, setDate] = useState(existing?.date || todayISO())
-  const [note, setNote] = useState(existing?.note || '')
-  const [picking, setPicking] = useState(!existing && !initFrom && suggestions.length > 0)
+  const [note, setNote] = useState(existing?.note || initNote || '')
+  const [picking, setPicking] = useState(!existing && !initFrom && !initTo && suggestions.length > 0)
 
   if (!group) return null
 
@@ -54,7 +54,7 @@ export default function SettleUpSheet({ groupId, from: initFrom, to: initTo, amo
 
   const save = () => {
     if (!valid) return
-    actions.saveSettlement({
+    const id = actions.saveSettlement({
       ...(existing || {}),
       id: existing?.id,
       group_id: groupId,
@@ -69,6 +69,7 @@ export default function SettleUpSheet({ groupId, from: initFrom, to: initTo, amo
     })
     const full = toMinor(value, base) >= owed && owed > 0
     toast({ kind: 'success', message: existing ? 'Payment updated' : full ? 'Settled up 🎉' : 'Partial payment recorded' })
+    onSaved?.(id)
     onClose()
   }
 
