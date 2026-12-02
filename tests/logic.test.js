@@ -12,7 +12,7 @@ import { deterministicUuid, isUuid, uuid } from '../src/lib/ids.js'
 import { csvEscape } from '../src/lib/exporters.js'
 import { buildSampleData } from '../src/lib/sampleData.js'
 import { balancesFor, friendsSummary, userGroupSummaries } from '../src/lib/selectors.js'
-import { bestCandidate, matchSender, nameScore, parseZelleAlert } from '../src/lib/zelleAlert.js'
+import { bestCandidate, matchSender, memberScore, nameScore, parseAliases, parseZelleAlert } from '../src/lib/zelleAlert.js'
 
 const sum = (a) => a.reduce((x, y) => x + y, 0)
 
@@ -256,6 +256,141 @@ TERMINAL # 12345678`
   assert.ok(!ambiguous.items.some((i) => i.guessed))
 })
 
+// Store formats seen in real receipt photos (OCR-style text, no personal details).
+const cents = (items) => sum(items.map((i) => Math.round(i.price * 100)))
+
+test('receipt parser: Aldi (two-character tax codes, "Taxable @%" tax lines, card line before subtotal)', () => {
+  const r = parseReceiptText(`ALDI
+Your cashier today was Pat
+Sparkling Apple 2.29 F3
+Hot Cocoa Mix 1.19 F3
+Solid Choc Balls 1.99 F2
+Holiday Tableware 0.99 N2
+ABF Ground Pork 3.49 FB
+ABF Ground Pork CANCEL -3.49 FB
+ABF Ground Pork NewPRC 1.74 FB
+Bananas LRW 1.14 FB
+2.38 lb x 0.48/lb
+Stuffing Mix 0.59 £3
+VISA 10.28
+SUBTOTAL 9.93
+3.97  2-Taxable @7.250% 0.29
+5.96 3-Taxable @1.000% 0.06
+AMOUNT DUE 10.28
+T O T A L 10.28
+9 ITEMS`)
+  assert.equal(r.items.length, 9)
+  assert.equal(cents(r.items), 993)
+  assert.equal(r.items[0].name, 'Sparkling Apple')
+  assert.equal(r.items[5].price, -3.49)
+  assert.equal(r.tax, 0.35)
+  assert.equal(r.total, 10.28)
+  assert.equal(receiptScore(r), 3)
+})
+
+test('receipt parser: Costco (item numbers, coupons on an item, "6 @" lines, item-count line)', () => {
+  const r = parseReceiptText(`COSTCO WHOLESALE
+**********Bottom of Basket**********
+E 1199652 BUTER CROISS 5.99
+E 2 WHOLE MILK 4.98
+1239521 KS ULTRA LIQ 15.99 A
+0000227822 /1239521 3.20-A
+6 @ 8.99
+158088 WOODBRG MERL 53.94 A
+TOTAL NUMBER OF ITEMS SOLD = 6
+E 5685 SPINACH 4.99
+SUBTOTAL 82:69
+TAX 4.06
+**** TOTAL 86.75`)
+  assert.deepEqual(r.items.map((i) => [i.name, i.price]), [
+    ['BUTER CROISS', 5.99],
+    ['WHOLE MILK', 4.98],
+    ['KS ULTRA LIQ', 15.99],
+    ['KS ULTRA LIQ discount', -3.2],
+    ['WOODBRG MERL', 53.94],
+    ['SPINACH', 4.99],
+  ])
+  assert.equal(r.subtotal, 82.69) // "82:69": OCR read the decimal point as a colon
+  assert.equal(r.tax, 4.06)
+  assert.equal(receiptScore(r), 3)
+})
+
+test('receipt parser: Publix (Order Total, multi-buy lines, coupons, voided items)', () => {
+  const r = parseReceiptText(`Publix
+A&W ROOT BEER
+1 @ 2 FOR 6.00 3.00 T F
+You Saved 0.50
+7 UP 6PK -3.00 F
+Vendor Coupon -3.00 F
+NURSERY PURE WATER 1.35 F
+Voided Item
+NURSERY PURE WATER -1.35 F
+PUPPERONI DG SNACK 6.19 T
+Promotion -6.19 T
+BLUE SML BRD DGFD 18.99 T -
+Order Total 15.99
+Sales Tax 1.12
+Grand Total 17.11
+Credit Payment 17.11
+Savings Summary
+Special Price Savings 6.19`)
+  assert.equal(r.items[0].name, 'A&W ROOT BEER')
+  assert.equal(r.items[0].price, 3)
+  assert.equal(r.items.at(-1).price, 18.99) // a stray " -" after the flag isn't a discount
+  assert.equal(cents(r.items), 1599)
+  assert.equal(r.subtotal, 15.99)
+  assert.equal(r.tax, 1.12)
+  assert.equal(r.total, 17.11)
+  assert.equal(receiptScore(r), 3)
+})
+
+test("receipt parser: Sam's Club (voids between two subtotals, noisy flags) and Target (tax on an amount)", () => {
+  const sams = parseReceiptText(`E 601887 POM JUICE F 9.98 N
+E 674109 TOMATO I 4.68 N as
+E 601923 WALNUTS F 11.74 N
+E 553528 PECAN PIECEF 10.68 N
+SUBTOTAL 37.08
+VL 601923 WALNUTS F 11.74-N
+VL 553528 PECAN PIECEF 10.68-N
+SUBTOTAL 14.66
+TAX 1 6.000 % 0.88
+TOTAL 15.54
+DEBIT TEND 15.54`)
+  assert.equal(sams.items.length, 6)
+  assert.equal(cents(sams.items), 1466)
+  assert.equal(sams.subtotal, 14.66)
+  assert.equal(sams.tax, 0.88)
+  assert.equal(receiptScore(sams), 3)
+
+  const target = parseReceiptText(`GROCERY
+267008011 BANANA FT $0.39
+SUBTOTAL $0.39
+T = HI TAX 4.7120% on $0.39 30.02
+TOTAL 0.41
+CASH PAYMENT $0.41`)
+  assert.deepEqual(target.items.map((i) => [i.name, i.price]), [['BANANA FT', 0.39]])
+  assert.equal(target.tax, 0.02) // garbled "$0.02": taken from total - subtotal instead
+})
+
+test('receipt parser: Walmart weighed items and voided entries', () => {
+  const r = parseReceiptText(`HUMMUS W/RO 040822017510 F 4.72 Y
+BANANAS 000000040110KF
+2.21 1b. @ 1 1b. /0.46 1.02 R
+** VOIDED ENTRY **
+QTIPS 300 CT 305210179000
+DEVILED EGG 078742213510 F 4.94 Y
+SUBTOTAL 10.68
+TAX2 6.9750 % 0.74
+TOTAL 11.42`)
+  assert.deepEqual(r.items.map((i) => [i.name, i.price]), [
+    ['HUMMUS W/RO', 4.72],
+    ['BANANAS', 1.02],
+    ['DEVILED EGG', 4.94],
+  ])
+  assert.ok(!r.items.some((i) => i.guessed)) // the voided Q-tips line isn't a lost price
+  assert.equal(receiptScore(r), 3)
+})
+
 test('ops are idempotent and replayable', () => {
   const g = { id: uuid(), name: 'Home', base_currency: 'USD' }
   const m = { id: uuid(), group_id: g.id, name: 'Me', user_id: 'u1' }
@@ -344,4 +479,18 @@ test('Zelle alerts: sender matches group members, preferring the exact debt', ()
   assert.equal(matchSender(state, 'me-uid', 'Nobody Here', { balancesFor }).length, 0)
   const owed = cands.find((c) => c.owedMinor > 0)
   if (owed) assert.equal(bestCandidate(cands, owed.owedMinor / 100), owed)
+})
+
+test('Zelle alerts: other names (e.g. a legal name) match the member', () => {
+  const state = buildSampleData('me-uid')
+  const someone = Object.values(state.members).find((m) => m.user_id !== 'me-uid' && !m.removed)
+  const text = 'Truist Alerts: MARGARET OKONKWO sent you $40.00 with Zelle for lunch.'
+  const sender = parseZelleAlert(text).sender
+  assert.equal(sender, 'Margaret Okonkwo')
+  assert.equal(matchSender(state, 'me-uid', sender, { balancesFor }).length, 0)
+  const withAlias = { ...state, members: { ...state.members, [someone.id]: { ...someone, aliases: ['Margaret Okonkwo'] } } }
+  const cands = matchSender(withAlias, 'me-uid', sender, { balancesFor })
+  assert.ok(cands.length >= 1 && cands.every((c) => c.member.id === someone.id))
+  assert.equal(memberScore({ name: 'Maggie', aliases: ['Margaret Okonkwo'] }, 'Margaret Okonkwo'), 3)
+  assert.deepEqual(parseAliases(' Margaret  Okonkwo, maggie ,, M Okonkwo;margaret okonkwo', 'Maggie'), ['Margaret Okonkwo', 'M Okonkwo'])
 })

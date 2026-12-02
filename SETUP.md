@@ -183,6 +183,10 @@ Each person who wants this does it on their own phone:
    (pull down or reopen the app if it was in the background). Dismiss it.
 5. Back in the automation, set **Sender** to your bank's alert number so other texts mentioning Zelle aren't forwarded.
 
+If someone's bank sends a different name than the one in Evenly (often their full legal name), add it under
+**Group → ⚙︎ → tap the person → Other names**. If an alert matches nobody and you pick the payer yourself in
+Settle up, Evenly remembers that name for them automatically.
+
 Notes:
 
 - If your bank only sends app notifications, switch it to text alerts in the bank's alert settings; Shortcuts can't

@@ -5,16 +5,8 @@ import { useRef, useState } from 'react'
 import { Camera, Check, FileText, ImageUp, RotateCcw } from 'lucide-react'
 import { Button, Sheet, cx, inputCls } from '../ui/primitives.jsx'
 import { MoneyInput } from './SplitEditor.jsx'
-import { parseReceiptText, receiptScore } from '../../lib/receiptParser.js'
-import { adaptiveThreshold, loadImage, stretchContrast, toCanvas } from '../../lib/receiptImage.js'
+import { scanReceipt } from '../../lib/receiptScan.js'
 import { uuid } from '../../lib/ids.js'
-
-// Read the photo with the first clean-up; if the items don't add up to the
-// receipt's subtotal, read it again with the second and keep the better result.
-const PASSES = [
-  { label: 'Reading receipt…', prepare: (img) => stretchContrast(toCanvas(img)) },
-  { label: 'Double-checking against the subtotal…', prepare: (img) => adaptiveThreshold(toCanvas(img)) },
-]
 
 export default function ReceiptScanner({ currency, onApply, onClose, hasItems }) {
   const [preview, setPreview] = useState(null)
@@ -38,27 +30,8 @@ export default function ReceiptScanner({ currency, onApply, onClose, hasItems })
     setPhase('working')
     setStatus('Preparing image…')
     setProgress(0)
-    let worker
     try {
-      const img = await loadImage(file)
-      setStatus('Loading text recognition…')
-      const { createWorker } = await import('tesseract.js')
-      worker = await createWorker('eng', 1, {
-        logger: (m) => {
-          if (m.status === 'recognizing text') setProgress(m.progress || 0)
-          else if (m.status) setStatus(m.status.charAt(0).toUpperCase() + m.status.slice(1) + '…')
-        },
-      })
-      let best = null
-      for (const pass of PASSES) {
-        setStatus(pass.label)
-        setProgress(0)
-        const { data } = await worker.recognize(pass.prepare(img))
-        const candidate = parseReceiptText(data.text)
-        const score = receiptScore(candidate)
-        if (!best || score > best.score) best = { result: candidate, text: data.text, score }
-        if (score >= 3) break // adds up exactly; no need for a second read
-      }
+      const best = await scanReceipt(file, { onStatus: setStatus, onProgress: setProgress })
       const result = best.result
       setRaw(best.text)
       setParsed(result)
@@ -69,8 +42,6 @@ export default function ReceiptScanner({ currency, onApply, onClose, hasItems })
     } catch (e) {
       setError(e?.message || 'Text recognition failed. Check your connection the first time you scan (the OCR model downloads once).')
       setPhase('error')
-    } finally {
-      worker?.terminate().catch(() => {})
     }
   }
 

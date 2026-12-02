@@ -69,7 +69,7 @@ export default function SettleUpSheet({ groupId, from: initFrom, to: initTo, amo
     })
     const full = toMinor(value, base) >= owed && owed > 0
     toast({ kind: 'success', message: existing ? 'Payment updated' : full ? 'Settled up 🎉' : 'Partial payment recorded' })
-    onSaved?.(id)
+    onSaved?.(id, { from, to })
     onClose()
   }
 

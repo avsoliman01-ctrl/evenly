@@ -8,7 +8,7 @@ const PAGE = 1000
 
 const GROUP_COLS = ['id', 'name', 'type', 'base_currency', 'simplify_debts', 'default_split', 'archived', 'created_by']
 const GROUP_PATCH_COLS = ['name', 'type', 'base_currency', 'simplify_debts', 'default_split', 'archived']
-const MEMBER_COLS = ['id', 'group_id', 'user_id', 'name', 'email', 'color', 'avatar', 'removed']
+const MEMBER_COLS = ['id', 'group_id', 'user_id', 'name', 'email', 'color', 'avatar', 'aliases', 'removed']
 const SETTLEMENT_COLS = ['id', 'group_id', 'from_member', 'to_member', 'amount', 'currency', 'fx_rate', 'date', 'note', 'deleted_at']
 
 const pick = (obj, cols) => Object.fromEntries(cols.filter((c) => obj[c] !== undefined).map((c) => [c, obj[c]]))
@@ -34,6 +34,8 @@ function wrap(error) {
   let friendly = msg
   if (code === '42501' || /row-level security/i.test(msg)) friendly = 'You don’t have access to change this (are you a member of this group?)'
   if (code === '23503') friendly = 'This refers to something that no longer exists.'
+  if (code === 'PGRST204' || /could not find the .* column/i.test(msg))
+    friendly = 'The database needs an update: run the latest schema.sql in the Supabase SQL Editor, then tap Retry.'
   return new SyncError(friendly, { network, code })
 }
 

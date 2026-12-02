@@ -40,11 +40,15 @@ create table if not exists public.group_members (
   email       text,                                                  -- used to auto-link on sign-in
   color       text,
   avatar      text,
+  aliases     text[] not null default '{}' check (cardinality(aliases) <= 10),  -- other names, e.g. the legal name a bank shows
   removed     boolean not null default false,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   unique (group_id, user_id)
 );
+-- Added after the first release: lets older databases pick the column up when this file is re-run.
+alter table public.group_members
+  add column if not exists aliases text[] not null default '{}' check (cardinality(aliases) <= 10);
 create index if not exists group_members_user_idx  on public.group_members (user_id);
 create index if not exists group_members_group_idx on public.group_members (group_id);
 create index if not exists group_members_email_idx on public.group_members (lower(email));

@@ -7,7 +7,7 @@ import { Avatar, Button, Card, Select, SectionTitle } from '../ui/primitives.jsx
 import { useStore } from '../../store/StoreProvider.jsx'
 import { useUI } from '../../store/UIProvider.jsx'
 import { balancesFor } from '../../lib/selectors.js'
-import { bestCandidate, matchSender, parseZelleAlert } from '../../lib/zelleAlert.js'
+import { bestCandidate, matchSender, memberScore, parseZelleAlert } from '../../lib/zelleAlert.js'
 import { formatMoney, toMinor } from '../../lib/money.js'
 import { timeAgo } from '../../lib/dates.js'
 import { toast } from '../../lib/toast.js'
@@ -65,7 +65,7 @@ export default function PaymentAlerts() {
 }
 
 function AlertCard({ alert, onResolve }) {
-  const { state, uid } = useStore()
+  const { state, uid, actions } = useStore()
   const { openSettle } = useUI()
   const parsed = useMemo(() => parseZelleAlert(alert.text), [alert.text])
   const candidates = useMemo(() => (parsed.sender ? matchSender(state, uid, parsed.sender, { balancesFor }) : []), [state, uid, parsed.sender])
@@ -90,8 +90,22 @@ function AlertCard({ alert, onResolve }) {
       to: me?.id,
       amount: parsed.amount ? toMinor(parsed.amount, base) : undefined,
       note: 'Zelle',
-      onSaved: (settlementId) => onResolve(alert.id, 'recorded', settlementId),
+      onSaved: (settlementId, saved) => {
+        onResolve(alert.id, 'recorded', settlementId)
+        if (!candidates.length) rememberName(saved?.from)
+      },
     })
+  }
+
+  // The sender's name didn't match anyone and the user picked who paid: remember
+  // it (e.g. a legal name the bank uses) so the next alert from them matches.
+  const rememberName = (memberId) => {
+    const m = state.members[memberId]
+    const name = parsed.sender
+    if (!name || !m || m.user_id === uid || !Array.isArray(m.aliases) || m.aliases.length >= 10) return
+    if (memberScore(m, name) >= 2) return
+    actions.upsertMember({ ...m, aliases: [...m.aliases, name] })
+    toast({ message: `“${name}” will match ${m.name} from now on` })
   }
 
   const first = (m) => m.name.split(' ')[0]

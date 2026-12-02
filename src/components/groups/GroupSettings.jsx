@@ -11,6 +11,7 @@ import { CURRENCIES } from '../../lib/money.js'
 import { AVATARS, MEMBER_COLORS, pickColor } from '../../lib/people.js'
 import { groupLedgerCSV, safeFileName, saveFile } from '../../lib/exporters.js'
 import { toast } from '../../lib/toast.js'
+import { parseAliases } from '../../lib/zelleAlert.js'
 
 export default function GroupSettings({ groupId }) {
   const { state, uid, actions, service } = useStore()
@@ -222,11 +223,15 @@ function MemberEditor({ groupId, member, isMe, onClose, index }) {
   const { confirm } = useUI()
   const isNew = !member.id
   const [m, setM] = useState(() => ({ name: '', email: '', color: pickColor(index), avatar: null, ...member }))
+  const [aliasText, setAliasText] = useState(() => (member.aliases || []).join(', '))
   const valid = m.name.trim().length > 0
 
   const save = () => {
     if (!valid) return
-    actions.upsertMember({ ...member, group_id: groupId, user_id: member.user_id ?? null, name: m.name.trim(), email: m.email?.trim().toLowerCase() || null, color: m.color, avatar: m.avatar, removed: !!m.removed })
+    const aliases = parseAliases(aliasText, m.name)
+    // Only send the column when it's in use, so databases that haven't re-run schema.sql keep working.
+    const aliasPatch = member.aliases !== undefined || aliases.length ? { aliases } : {}
+    actions.upsertMember({ ...member, group_id: groupId, user_id: member.user_id ?? null, name: m.name.trim(), email: m.email?.trim().toLowerCase() || null, color: m.color, avatar: m.avatar, ...aliasPatch, removed: !!m.removed })
     toast({ kind: 'success', message: isNew ? `Added ${m.name.trim()}` : 'Saved' })
     onClose()
   }
@@ -257,6 +262,11 @@ function MemberEditor({ groupId, member, isMe, onClose, index }) {
         {service.isCloud && (
           <Field label="Email" hint={member.user_id ? 'Linked to their account.' : 'When someone signs in with this email they become this person automatically.'}>
             <Input type="email" inputMode="email" autoCapitalize="none" value={m.email || ''} onChange={(e) => setM({ ...m, email: e.target.value })} disabled={!!member.user_id} />
+          </Field>
+        )}
+        {service.isCloud && (
+          <Field label="Other names" hint="Names their bank uses in Zelle texts, like a full legal name. Separate with commas.">
+            <Input value={aliasText} autoCapitalize="words" placeholder="e.g. Samuel Smith" onChange={(e) => setAliasText(e.target.value)} />
           </Field>
         )}
         <div>

@@ -69,6 +69,27 @@ export function nameScore(memberName, sender) {
   return hits ? 1 : 0
 }
 
+/** Best score over the member's name, their other names (e.g. a legal name) and their email. */
+export function memberScore(member, sender) {
+  const names = [member.name, ...(member.aliases || [])]
+  if (member.email) names.push(member.email.split('@')[0].replace(/[._\d]+/g, ' '))
+  return Math.max(0, ...names.map((n) => nameScore(n, sender)))
+}
+
+/** Split an "Other names" input ("Margaret Okonkwo, M. O.") into a clean list. */
+export function parseAliases(text, name = '') {
+  const seen = new Set([name.trim().toLowerCase()])
+  const out = []
+  for (const raw of String(text || '').split(/[,;\n]/)) {
+    const a = raw.replace(/\s+/g, ' ').trim().slice(0, 60)
+    if (a && !seen.has(a.toLowerCase())) {
+      seen.add(a.toLowerCase())
+      out.push(a)
+    }
+  }
+  return out.slice(0, 10)
+}
+
 /**
  * Members (in groups I belong to) who could have sent this payment, best first.
  * Each candidate: { groupId, member, me, score, owedMinor }.
@@ -82,7 +103,7 @@ export function matchSender(state, uid, sender, { balancesFor } = {}) {
     if (!me) continue
     for (const m of members) {
       if (m.id === me.id) continue
-      const score = Math.max(nameScore(m.name, sender), m.email ? nameScore(m.email.split('@')[0].replace(/[._\d]+/g, ' '), sender) : 0)
+      const score = memberScore(m, sender)
       if (!score) continue
       const bal = balancesFor?.(state, group.id)
       const owedMinor = bal?.debts.find((d) => d.from === m.id && d.to === me.id)?.amount || 0

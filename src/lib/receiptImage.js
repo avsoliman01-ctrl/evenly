@@ -18,13 +18,24 @@ export async function loadImage(file) {
   })
 }
 
-/** Draw the image scaled so its long side is about `target` px (OCR gets faster and more accurate). */
-export function toCanvas(img, target = 1800) {
-  const scale = Math.min(2, target / Math.max(img.width, img.height))
+/**
+ * Draw the image scaled so its short side is about `target` px, within a pixel
+ * budget. Sizing by the short side keeps the text big enough on long, narrow
+ * receipts (sizing by the long side shrank a 3-foot Costco receipt to 600px wide).
+ * `rotate` turns it by 90, 180 or 270 degrees (for photos taken sideways).
+ */
+export function toCanvas(img, { target = 1600, maxPixels = 4.5e6, rotate = 0 } = {}) {
+  const scale = Math.min(2, target / Math.min(img.width, img.height), Math.sqrt(maxPixels / (img.width * img.height)))
+  const w = Math.round(img.width * scale)
+  const h = Math.round(img.height * scale)
+  const turned = rotate % 180 !== 0
   const canvas = document.createElement('canvas')
-  canvas.width = Math.round(img.width * scale)
-  canvas.height = Math.round(img.height * scale)
-  canvas.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, canvas.width, canvas.height)
+  canvas.width = turned ? h : w
+  canvas.height = turned ? w : h
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  ctx.translate(canvas.width / 2, canvas.height / 2)
+  ctx.rotate((rotate * Math.PI) / 180)
+  ctx.drawImage(img, -w / 2, -h / 2, w, h)
   return canvas
 }
 
